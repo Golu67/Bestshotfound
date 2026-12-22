@@ -28,6 +28,7 @@ svg.ov{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .row{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:12px}
 .z{width:40px;height:40px;border-radius:50%;border:0;background:rgba(0,0,0,.4);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);color:#eee;font:600 13px -apple-system,system-ui,sans-serif}
 #zr{position:absolute;left:0;right:0;bottom:10px;z-index:2;flex-wrap:nowrap;gap:8px}
+#st{position:absolute;left:0;right:0;bottom:60px;text-align:center;font-size:12px;font-weight:600;color:#fff;text-shadow:0 1px 6px #000;pointer-events:none;z-index:2;opacity:0;transition:opacity .4s}
 #sh:active{transform:scale(.92)}
 .z.on{background:rgba(255,215,25,.22);color:var(--y)}
 .chip,.pill{border:0;border-radius:999px;padding:8px 14px;background:rgba(255,255,255,.15);color:#fff;font:600 13px -apple-system,system-ui,sans-serif;cursor:pointer}
@@ -66,6 +67,7 @@ input[type=range]{flex:1;accent-color:var(--y)}
   <div class="gr" id="gr"></div>
   <svg class="ov" id="ov" viewBox="0 0 300 400" preserveAspectRatio="none"></svg>
   <div id="cd"></div>
+  <div id="st"></div>
   <div class="row" id="zr"></div>
   <div id="gate"><p>Allow camera access for live shot guidance.</p><button class="pill y" id="go">Open camera</button><button class="pill" id="pk">Use the iPhone Camera app instead</button><input type="file" id="fi" accept="image/*" capture="environment" hidden><input type="file" id="fe" accept="image/*" hidden></div>
  </div>
@@ -113,7 +115,19 @@ async function start(){
 function openCam(id){return navigator.mediaDevices.getUserMedia({video:Object.assign(id?{deviceId:{exact:id}}:{facingMode:front?'user':'environment'},{width:{ideal:2160},height:{ideal:2880}}),audio:false})}
 async function findLenses(){try{if(front)return;devs.wide=stream.getVideoTracks()[0].getSettings().deviceId||null;var ds=await navigator.mediaDevices.enumerateDevices();ds.forEach(function(d){if(d.kind==='videoinput'&&/ultra/i.test(d.label)&&!/front/i.test(d.label))devs.ultra=d.deviceId})}catch(e){}}
 function cont(){try{stream.getVideoTracks()[0].applyConstraints({advanced:[{focusMode:'continuous',exposureMode:'continuous',whiteBalanceMode:'continuous'}]}).catch(function(){})}catch(e){}}
-function tune(){cont();try{var cp=stream.getVideoTracks()[0].getCapabilities();$('#fx').hidden=!(cp&&cp.torch)}catch(e){$('#fx').hidden=true}tqt=false;$('#fx').className='chip'}
+var capEv=null,capT=false,evNow=0,lastAuto=0,lastFoc=0,lastFp=null,softN=0,autoTorch=false,stT=0;
+function caps(){try{var c=stream.getVideoTracks()[0].getCapabilities();capEv=c.exposureCompensation||null;capT=!!c.torch}catch(e){capEv=null;capT=false}evNow=0}
+function note(t){var e=$('#st');e.textContent='AI set: '+t;e.style.opacity=1;clearTimeout(stT);stT=setTimeout(function(){e.style.opacity=0},3500)}
+function setC(o){try{stream.getVideoTracks()[0].applyConstraints({advanced:[o]}).catch(function(){})}catch(e){}}
+function autoSet(mean,cm,back,sharp,b){
+ var now=Date.now();if(!stream||now-lastAuto<700)return;lastAuto=now;
+ var e=back?120-cm:120-mean;
+ if(capEv&&Math.abs(e)>22){var nv=Math.max(capEv.min,Math.min(capEv.max,evNow+Math.max(-.4,Math.min(.4,e/70))));if(Math.abs(nv-evNow)>.05){evNow=nv;setC({exposureCompensation:nv});note('exposure '+(nv>=0?'+':'')+nv.toFixed(1))}}
+ if(capT&&!autoTorch&&!tqt&&mean<40&&(!capEv||evNow>=capEv.max-.2)){autoTorch=true;tqt=true;setC({torch:true});$('#fx').className='chip on';note('light on')}
+ else if(autoTorch&&tqt&&mean>190){tqt=false;setC({torch:false});$('#fx').className='chip';note('light off')}
+ if(b){var c={x:b.x+b.w/2,y:b.y+b.h/2};if(now-lastFoc>3000&&(!lastFp||Math.hypot(c.x-lastFp.x,c.y-lastFp.y)>.15||(sharp<.3&&now-lastFoc>4500)||(back&&now-lastFoc>4500))){lastFoc=now;lastFp=c;focusAt(c);note('focus and exposure on subject')}}
+}
+function tune(){cont();caps();autoTorch=false;try{var cp=stream.getVideoTracks()[0].getCapabilities();$('#fx').hidden=!(cp&&cp.torch)}catch(e){$('#fx').hidden=true}tqt=false;$('#fx').className='chip'}
 function focusAt(p){try{stream.getVideoTracks()[0].applyConstraints({advanced:[{pointsOfInterest:[{x:p.x,y:p.y}],focusMode:'single-shot',exposureMode:'single-shot'}]}).then(function(){setTimeout(cont,1500)}).catch(function(){})}catch(e){}}
 function tot(){return(cam==='ultra'?.5:1)*z}
 async function lens(w){var old=stream,pc=cam;stream=null;if(old)old.getTracks().forEach(function(t){t.stop()});
@@ -159,7 +173,7 @@ function analyze(){
  var sharp=Math.min(1,Math.sqrt(lap/((W-2)*(H-2)))/22),motion=0;
  if(prev){for(i=0;i<n;i+=3)motion+=Math.abs(L[i]-prev[i]);motion/=n/3}prev=L;
  var steady=Math.max(0,1-motion/9);
- if(!ai){box=null;aligned=false;tipEl.textContent='Tap the star to scan a new scene';$('#lv').textContent='';tipEl.className='';draw();return}
+ if(!ai){box=null;aligned=false;tipEl.textContent='Tap the star to scan a new scene';$('#lv').textContent='';if(evNow){evNow=0;setC({exposureCompensation:0})}tipEl.className='';draw();return}
  var mr=sr/n,mg=sg/n,mb=sb/n,sal=new Float32Array(n),s1=0,s2=0;
  for(i=0;i<n;i++){var a=d[i*4]-mr,b2=d[i*4+1]-mg,c2=d[i*4+2]-mb,s=Math.sqrt(a*a+b2*b2+c2*c2)*Math.max(.1,1-(pick?1.1:.5)*Math.hypot((i%W)/W-(pick?pick.x:.5),((i/W)|0)/H-(pick?pick.y:.5)));sal[i]=s;s1+=s;s2+=s*s}
  var sm=s1/n,sd=Math.sqrt(Math.max(0,s2/n-sm*sm)),th=sm+1.2*sd,xs=[],ys=[];
@@ -174,12 +188,12 @@ function analyze(){
   nb={x:bx,y:by,w:Math.max(.12,bx2-bx),h:Math.max(.12,by2-by)};
   if(nb.w*nb.h>.7)nb=null}
  if(nb&&box){var m=function(p,q){return p+(q-p)*.5};box={x:m(box.x,nb.x),y:m(box.y,nb.y),w:m(box.w,nb.w),h:m(box.h,nb.h)}}else box=nb;
- var g=guide(box),msg=g[0],ok=g[1];
- if(mean<60){msg='Too dark. Find more light';ok=false}
- else if(mean>200||clip/n>.35){msg='Too bright. Turn away from the light';ok=false}
- else if(om>130&&cm<om*.55){msg='Backlit. Move so the light is on your subject';ok=false}
+ var g=guide(box),msg=g[0],ok=g[1];softN=sharp<.3?softN+1:0;autoSet(mean,cm,om>130&&cm<om*.55,sharp,box);
+ if(mean<60&&(!capEv||evNow>=capEv.max-.2)){msg='Too dark. Find more light';ok=false}
+ else if((mean>200||clip/n>.35)&&(!capEv||evNow<=capEv.min+.2)){msg='Too bright. Turn away from the light';ok=false}
+ else if(om>130&&cm<om*.55&&(!capEv||evNow>=capEv.max-.2)){msg='Backlit. Move so the light is on your subject';ok=false}
  else if(steady<.45){msg='Hold still…';ok=false}
- else if(sharp<.3){msg='Looks soft. Step back or add light';ok=false}
+ else if(sharp<.3&&softN>12){msg='Looks soft. Step back or add light';ok=false}
  else if(tilt!==null&&Math.abs(tilt)>3){msg='Straighten your phone';ok=false}
  else if(box&&box.w*box.h>.5){msg='Step back a little';ok=false}
  else if(box&&(person||pick)&&(box.y<.03||box.x<.015||box.x+box.w>.985)){msg='Leave a little room around your subject';ok=false}
@@ -243,7 +257,7 @@ function render(sc,e,max){
 }
 var tab=0,raf=0,cmpOn=false;
 function preview(){cancelAnimationFrame(raf);raf=requestAnimationFrame(function(){var o=render(src,cmpOn?defE(true):E,900),p=$('#pv');p.width=o.width;p.height=o.height;p.getContext('2d').drawImage(o,0,0)})}
-function openRev(cv){src=cv;E=defE();tab=0;$('#rev').hidden=false;$('#man')&&$('#man').remove();$('#pv').style.display='';$('#tabs').style.display='';$('#sv').style.display='';$('#sug').style.display='';setTab(0);preview();suggest(cv)}
+function openRev(cv){src=cv;E=defE();tab=0;$('#rev').hidden=false;$('#man')&&$('#man').remove();$('#pv').style.display='';$('#tabs').style.display='';$('#sv').style.display='';$('#sug').style.display='';setTab(0);preview();suggest(cv);if(ai&&!capEv){var fa=$('#sug .chip');fa&&fa.click()}}
 function suggest(cv){
  var w=96,h=Math.max(1,Math.round(w*cv.height/cv.width)),t=mk(w,h);t.getContext('2d').drawImage(cv,0,0,w,h);
  var d=t.getContext('2d').getImageData(0,0,w,h).data,n=w*h,hs=new Array(256).fill(0),sum=0,sat=0,wr=0,i;
