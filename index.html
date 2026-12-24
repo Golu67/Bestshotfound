@@ -18,7 +18,7 @@ body{margin:0;background:#000;color:#fff;font-family:-apple-system,"SF Pro Text"
 .top{display:flex;justify-content:space-between;align-items:center;height:34px;font-weight:600}
 .top small{display:block;color:var(--y);font-size:11px;font-weight:700;line-height:1}
 #view{position:relative;height:calc(100dvh - 205px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));min-height:300px;width:100%;margin:0 auto;background:#111;overflow:hidden;border-radius:14px}
-video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:transform .45s}
+video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:transform .1s linear}
 svg.ov{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .gr{position:absolute;inset:0;pointer-events:none;background:linear-gradient(90deg,transparent 33.2%,rgba(255,255,255,.3) 33.3%,transparent 33.5%,transparent 66.5%,rgba(255,255,255,.3) 66.6%,transparent 66.8%),linear-gradient(transparent 33.2%,rgba(255,255,255,.3) 33.3%,transparent 33.5%,transparent 66.5%,rgba(255,255,255,.3) 66.6%,transparent 66.8%)}
 #cd{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:120px;font-weight:700;text-shadow:0 2px 12px #000;pointer-events:none}
@@ -31,7 +31,7 @@ svg.ov{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 #st{position:absolute;left:0;right:0;bottom:60px;text-align:center;font-size:12px;font-weight:600;color:#fff;text-shadow:0 1px 6px #000;pointer-events:none;z-index:2;opacity:0;transition:opacity .4s}
 #sh:active{transform:scale(.92)}
 .z.on{background:rgba(255,215,25,.22);color:var(--y)}
-.chip,.pill{border:0;border-radius:999px;padding:8px 14px;background:rgba(255,255,255,.15);color:#fff;font:600 13px -apple-system,system-ui,sans-serif;cursor:pointer}
+.chip,.pill{border:0;border-radius:999px;padding:8px 11px;background:rgba(255,255,255,.15);color:#fff;font:600 13px -apple-system,system-ui,sans-serif;cursor:pointer}
 .chip.on{background:var(--y);color:#000}
 .pill.y{background:var(--y);color:#000;font-weight:700;padding:12px 28px}
 .c{width:52px;height:52px;border-radius:50%;border:0;background:rgba(255,255,255,.15);color:#fff;font-size:20px;cursor:pointer}
@@ -77,6 +77,7 @@ input[type=range]{flex:1;accent-color:var(--y)}
   <button class="chip" id="po">Pose</button>
   <button class="chip on" id="gd">Grid</button>
   <button class="chip" id="au">Auto</button>
+  <button class="chip on" id="af">Frame</button>
   <button class="chip" id="ed">Edit</button>
   <button class="chip" id="fx" hidden>Torch</button>
  </div>
@@ -133,13 +134,22 @@ function tot(){return(cam==='ultra'?.5:1)*z}
 async function lens(w){var old=stream,pc=cam;stream=null;if(old)old.getTracks().forEach(function(t){t.stop()});
  try{stream=await openCam(w==='ultra'?devs.ultra:devs.wide);cam=w}catch(e){try{stream=await openCam(devs[pc])}catch(e2){}}
  if(stream){v.srcObject=stream;try{await v.play()}catch(e){}prev=null;box=null;tune()}}
-function setZoom(n,manual){var lo=(devs.ultra&&!front)?.5:1;n=Math.max(lo,Math.min(8,n));pick=null;if(manual)autoZ=false;
+function setZoom(n,manual){var lo=(devs.ultra&&!front)?.5:1;n=Math.max(lo,Math.min(8,n));pick=null;if(manual){autoZ=false;if(manual==='p')userZ=true}
  var want=n<1?'ultra':'wide';z=want==='ultra'?n/.5:n;
  if(want!==cam&&!swp&&stream){swp=true;lens(want).then(function(){swp=false;applyT()})}else applyT()}
-function applyT(){v.style.transform='scale('+(front?-z:z)+','+z+')';pills()}
+var ox=0,oy=0,userZ=false,afr=true,fr=0;
+function applyP(){v.style.transform='translate('+(-ox*z*100)+'%,'+(-oy*z*100)+'%) scale('+(front?-z:z)+','+z+')'}
+function applyT(){applyP();pills()}
+function reframe(b,t){
+ if(!ai||!afr||!b||!t){if(!ai||!afr){ox=oy=0}else{ox*=.92;oy*=.92}fr=0;applyP();return}
+ if(!userZ&&z<1.3){z=Math.min(1.3,z+.05);applyT()}
+ var cx=b.x+b.w/2,cy=b.y+b.h/2,dx=t[0]-cx,dy=t[1]-cy,mx=(1-1/z)/2,sx=(-dx>0&&ox>=mx-.004)||(-dx<0&&ox<=-mx+.004),sy=(-dy>0&&oy>=mx-.004)||(-dy<0&&oy<=-mx+.004);
+ if(Math.abs(dx)>.012)ox=Math.max(-mx,Math.min(mx,ox-dx/z*.25));
+ if(Math.abs(dy)>.012)oy=Math.max(-mx,Math.min(mx,oy-dy/z*.25));
+ fr=((Math.abs(dx)>.03&&sx)||(Math.abs(dy)>.03&&sy))?2:((Math.abs(dx)>.03||Math.abs(dy)>.03)?1:0);if(fr===2&&!userZ&&z<1.8){z=Math.min(1.8,z+.03);applyT()}else applyP()}
 function pills(){var t=tot(),o=(devs.ultra&&!front)?[.5,1,2,4,8]:[1,2,4,8],nr=o.reduce(function(a,b){return Math.abs(b-t)<Math.abs(a-t)?b:a});
  $('#zr').innerHTML=o.map(function(k){return '<button class="z'+(k===nr?' on':'')+'" data-z="'+k+'">'+(k===nr&&Math.abs(t-k)>.05?t.toFixed(1):(k===.5?'.5':k))+'x</button>'}).join('')}
-$('#zr').onclick=function(e){var k=e.target.dataset.z;if(k)setZoom(+k,true)};
+$('#zr').onclick=function(e){var k=e.target.dataset.z;if(k){userZ=(+k)>1.3;setZoom(+k,true)}};
 var pd=0,pz=1;function dist(e){return Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY)}
 view.addEventListener('touchstart',function(e){if(e.touches.length==2){pd=dist(e);pz=tot()}},{passive:true});
 view.addEventListener('touchmove',function(e){if(e.touches.length==2&&pd)setZoom(pz*dist(e)/pd,'p')},{passive:true});
@@ -148,7 +158,7 @@ view.addEventListener('click',function(e){if(e.target.closest('#gate,#zr'))retur
 window.addEventListener('deviceorientation',function(e){tilt=(e.gamma!=null&&e.beta>50&&e.beta<130)?e.gamma:null});
 
 var AR=.75,SH=400;
-function crop(){var vw=v.videoWidth,vh=v.videoHeight,cw=vw,ch=vh;if(vw/vh>AR)cw=vh*AR;else ch=vw/AR;cw/=z;ch/=z;return[(vw-cw)/2,(vh-ch)/2,cw,ch]}
+function crop(){var vw=v.videoWidth,vh=v.videoHeight,cw=vw,ch=vh;if(vw/vh>AR)cw=vh*AR;else ch=vw/AR;var c0=cw,h0=ch;cw/=z;ch/=z;return[(vw-cw)/2+(front?-1:1)*ox*c0,(vh-ch)/2+oy*h0,cw,ch]}
 function fit(){var e=$('#view');e.style.width='';var w=e.clientWidth,h=e.clientHeight;if(!w||!h)return;if(w/h>.85){e.style.width=Math.round(h*.85)+'px';w=e.clientWidth}AR=Math.max(.5625,Math.min(.85,w/h));SH=300/AR;ov.setAttribute('viewBox','0 0 300 '+SH)}
 
 /* ---------- live analysis ---------- */
@@ -173,7 +183,7 @@ function analyze(){
  var sharp=Math.min(1,Math.sqrt(lap/((W-2)*(H-2)))/22),motion=0;
  if(prev){for(i=0;i<n;i+=3)motion+=Math.abs(L[i]-prev[i]);motion/=n/3}prev=L;
  var steady=Math.max(0,1-motion/9);
- if(!ai){box=null;aligned=false;tipEl.textContent='Tap the star to scan a new scene';$('#lv').textContent='';if(evNow){evNow=0;setC({exposureCompensation:0})}tipEl.className='';draw();return}
+ if(!ai){box=null;aligned=false;tipEl.textContent='Tap the star to scan a new scene';$('#lv').textContent='';if(evNow){evNow=0;setC({exposureCompensation:0})}reframe(null,null);tipEl.className='';draw();return}
  var mr=sr/n,mg=sg/n,mb=sb/n,sal=new Float32Array(n),s1=0,s2=0;
  for(i=0;i<n;i++){var a=d[i*4]-mr,b2=d[i*4+1]-mg,c2=d[i*4+2]-mb,s=Math.sqrt(a*a+b2*b2+c2*c2)*Math.max(.1,1-(pick?1.1:.5)*Math.hypot((i%W)/W-(pick?pick.x:.5),((i/W)|0)/H-(pick?pick.y:.5)));sal[i]=s;s1+=s;s2+=s*s}
  var sm=s1/n,sd=Math.sqrt(Math.max(0,s2/n-sm*sm)),th=sm+1.2*sd,xs=[],ys=[];
@@ -188,7 +198,7 @@ function analyze(){
   nb={x:bx,y:by,w:Math.max(.12,bx2-bx),h:Math.max(.12,by2-by)};
   if(nb.w*nb.h>.7)nb=null}
  if(nb&&box){var m=function(p,q){return p+(q-p)*.7};box={x:m(box.x,nb.x),y:m(box.y,nb.y),w:m(box.w,nb.w),h:m(box.h,nb.h)}}else box=nb;
- var g=guide(box),msg=g[0],ok=g[1];softN=sharp<.3?softN+1:0;autoSet(mean,cm,om>130&&cm<om*.55,sharp,box);
+ var g=guide(box),msg=g[0],ok=g[1];softN=sharp<.3?softN+1:0;autoSet(mean,cm,om>130&&cm<om*.55,sharp,box);reframe(box,g[2]);
  if(mean<60&&(!capEv||evNow>=capEv.max-.2)){msg='Too dark. Find more light';ok=false}
  else if((mean>200||clip/n>.35)&&(!capEv||evNow<=capEv.min+.2)){msg='Too bright. Turn away from the light';ok=false}
  else if(om>130&&cm<om*.55&&(!capEv||evNow>=capEv.max-.2)){msg='Backlit. Move so the light is on your subject';ok=false}
@@ -197,6 +207,7 @@ function analyze(){
  else if(tilt!==null&&Math.abs(tilt)>3){msg='Straighten your phone';ok=false}
  else if(box&&box.w*box.h>.5){msg='Step back a little';ok=false}
  else if(box&&(person||pick)&&(box.y<.03||box.x<.015||box.x+box.w>.985)){msg='Leave a little room around your subject';ok=false}
+ if(fr===1&&msg.indexOf('Move your phone')===0){msg='AI is framing your subject…';ok=false}
  if(pose>0&&Date.now()<pose)msg=POSE[(poseI-1+POSE.length)%POSE.length];
  aligned=ok;
  var al=(box&&g[2])?Math.max(0,1-Math.hypot(g[2][0]-box.x-box.w/2,g[2][1]-box.y-box.h/2)/.35):.35,ex=Math.max(0,1-Math.abs(mean-125)/100)*(clip/n>.2?.5:1),sc=Math.round(100*(.3*al+.25*sharp+.2*steady+.25*ex)),lvE=$('#lv');
@@ -324,6 +335,7 @@ $('#tm').onclick=function(){timer=timer===0?3:timer===3?10:0;this.textContent=ti
 $('#po').onclick=function(){poseI=(poseI+1)%POSE.length;pose=Date.now()+6000};
 $('#gd').onclick=function(){grid=!grid;$('#gr').style.display=grid?'block':'none';this.className='chip'+(grid?' on':'')};
 $('#au').onclick=function(){auto=!auto;this.className='chip'+(auto?' on':'')};
+$('#af').onclick=function(){afr=!afr;this.className='chip'+(afr?' on':'');if(!afr)reframe(null,null)};
 function loadFile(f){if(!f)return;var im=new Image();im.onload=function(){var k=Math.min(1,2000/Math.max(im.naturalWidth,im.naturalHeight)),cv=mk(Math.round(im.naturalWidth*k),Math.round(im.naturalHeight*k));cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height);URL.revokeObjectURL(im.src);openRev(cv)};im.src=URL.createObjectURL(f)}
 $('#pk').onclick=function(){$('#fi').click()};$('#ed').onclick=function(){$('#fe').click()};
 $('#fi').onchange=$('#fe').onchange=function(e){loadFile(e.target.files[0]);e.target.value=''};
