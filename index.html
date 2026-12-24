@@ -109,7 +109,7 @@ async function start(){
  try{
   cam='wide';devs={wide:null,ultra:null};stream=await openCam(null);
   v.srcObject=stream;await v.play();try{if(navigator.wakeLock)navigator.wakeLock.request('screen').catch(function(){})}catch(e){}$('#gate').style.display='none';await findLenses();tune();setZoom(1,true);
-  if(!started){started=true;setInterval(analyze,100)}
+  if(!started){started=true;setInterval(analyze,60)}
  }catch(e){$('#gate p').textContent='Camera unavailable ('+(e&&e.name||'error')+'). Allow camera access in Safari settings, or open this page in Safari itself. You can also use the button below.';$('#gate').style.display='flex'}
 }
 function openCam(id){return navigator.mediaDevices.getUserMedia({video:Object.assign(id?{deviceId:{exact:id}}:{facingMode:front?'user':'environment'},{width:{ideal:2160},height:{ideal:2880}}),audio:false})}
@@ -120,12 +120,12 @@ function caps(){try{var c=stream.getVideoTracks()[0].getCapabilities();capEv=c.e
 function note(t){var e=$('#st');e.textContent='AI set: '+t;e.style.opacity=1;clearTimeout(stT);stT=setTimeout(function(){e.style.opacity=0},3500)}
 function setC(o){try{stream.getVideoTracks()[0].applyConstraints({advanced:[o]}).catch(function(){})}catch(e){}}
 function autoSet(mean,cm,back,sharp,b){
- var now=Date.now();if(!stream||now-lastAuto<700)return;lastAuto=now;
+ var now=Date.now();if(!stream||now-lastAuto<350)return;lastAuto=now;
  var e=back?120-cm:120-mean;
- if(capEv&&Math.abs(e)>22){var nv=Math.max(capEv.min,Math.min(capEv.max,evNow+Math.max(-.4,Math.min(.4,e/70))));if(Math.abs(nv-evNow)>.05){evNow=nv;setC({exposureCompensation:nv});note('exposure '+(nv>=0?'+':'')+nv.toFixed(1))}}
+ if(capEv&&Math.abs(e)>16){var nv=Math.max(capEv.min,Math.min(capEv.max,evNow+Math.max(-.7,Math.min(.7,e/45))));if(Math.abs(nv-evNow)>.05){evNow=nv;setC({exposureCompensation:nv});note('exposure '+(nv>=0?'+':'')+nv.toFixed(1))}}
  if(capT&&!autoTorch&&!tqt&&mean<40&&(!capEv||evNow>=capEv.max-.2)){autoTorch=true;tqt=true;setC({torch:true});$('#fx').className='chip on';note('light on')}
  else if(autoTorch&&tqt&&mean>190){tqt=false;setC({torch:false});$('#fx').className='chip';note('light off')}
- if(b){var c={x:b.x+b.w/2,y:b.y+b.h/2};if(now-lastFoc>3000&&(!lastFp||Math.hypot(c.x-lastFp.x,c.y-lastFp.y)>.15||(sharp<.3&&now-lastFoc>4500)||(back&&now-lastFoc>4500))){lastFoc=now;lastFp=c;focusAt(c);note('focus and exposure on subject')}}
+ if(b){var c={x:b.x+b.w/2,y:b.y+b.h/2};if(now-lastFoc>1800&&(!lastFp||Math.hypot(c.x-lastFp.x,c.y-lastFp.y)>.15||(sharp<.3&&now-lastFoc>2500)||(back&&now-lastFoc>2500))){lastFoc=now;lastFp=c;focusAt(c);note('focus and exposure on subject')}}
 }
 function tune(){cont();caps();autoTorch=false;try{var cp=stream.getVideoTracks()[0].getCapabilities();$('#fx').hidden=!(cp&&cp.torch)}catch(e){$('#fx').hidden=true}tqt=false;$('#fx').className='chip'}
 function focusAt(p){try{stream.getVideoTracks()[0].applyConstraints({advanced:[{pointsOfInterest:[{x:p.x,y:p.y}],focusMode:'single-shot',exposureMode:'single-shot'}]}).then(function(){setTimeout(cont,1500)}).catch(function(){})}catch(e){}}
@@ -187,13 +187,13 @@ function analyze(){
   var bx=xs[lo]/W,bx2=(xs[hi]+1)/W,by=ys[lo]/H,by2=(ys[hi]+1)/H;
   nb={x:bx,y:by,w:Math.max(.12,bx2-bx),h:Math.max(.12,by2-by)};
   if(nb.w*nb.h>.7)nb=null}
- if(nb&&box){var m=function(p,q){return p+(q-p)*.5};box={x:m(box.x,nb.x),y:m(box.y,nb.y),w:m(box.w,nb.w),h:m(box.h,nb.h)}}else box=nb;
+ if(nb&&box){var m=function(p,q){return p+(q-p)*.7};box={x:m(box.x,nb.x),y:m(box.y,nb.y),w:m(box.w,nb.w),h:m(box.h,nb.h)}}else box=nb;
  var g=guide(box),msg=g[0],ok=g[1];softN=sharp<.3?softN+1:0;autoSet(mean,cm,om>130&&cm<om*.55,sharp,box);
  if(mean<60&&(!capEv||evNow>=capEv.max-.2)){msg='Too dark. Find more light';ok=false}
  else if((mean>200||clip/n>.35)&&(!capEv||evNow<=capEv.min+.2)){msg='Too bright. Turn away from the light';ok=false}
  else if(om>130&&cm<om*.55&&(!capEv||evNow>=capEv.max-.2)){msg='Backlit. Move so the light is on your subject';ok=false}
  else if(steady<.45){msg='Hold still…';ok=false}
- else if(sharp<.3&&softN>12){msg='Looks soft. Step back or add light';ok=false}
+ else if(sharp<.3&&softN>8){msg='Looks soft. Step back or add light';ok=false}
  else if(tilt!==null&&Math.abs(tilt)>3){msg='Straighten your phone';ok=false}
  else if(box&&box.w*box.h>.5){msg='Step back a little';ok=false}
  else if(box&&(person||pick)&&(box.y<.03||box.x<.015||box.x+box.w>.985)){msg='Leave a little room around your subject';ok=false}
@@ -201,11 +201,11 @@ function analyze(){
  aligned=ok;
  var al=(box&&g[2])?Math.max(0,1-Math.hypot(g[2][0]-box.x-box.w/2,g[2][1]-box.y-box.h/2)/.35):.35,ex=Math.max(0,1-Math.abs(mean-125)/100)*(clip/n>.2?.5:1),sc=Math.round(100*(.3*al+.25*sharp+.2*steady+.25*ex)),lvE=$('#lv');
  lvE.textContent=(person?'Person · ':'Score ')+sc;lvE.style.color=sc>=75?'#4ade80':sc>=50?'#FFD719':'#ff8a65';
- if(msg===cand){candN++}else{cand=msg;candN=1}if(candN>=3||!shown)shown=cand;tipEl.textContent=shown;tipEl.className=ok&&shown===msg?'ok':'';$('#sh').className=ok?'ok':'';
+ if(msg===cand){candN++}else{cand=msg;candN=1}if(candN>=2||!shown)shown=cand;tipEl.textContent=shown;tipEl.className=ok&&shown===msg?'ok':'';$('#sh').className=ok?'ok':'';
  good=ok?good+1:0;
- if(good===8&&!autoZ&&box){var sc=Math.min(6,Math.max(1,.8/Math.max(box.w,box.h)));if(sc>1.15){autoZ=true;setZoom(tot()*sc)}}
+ if(good===5&&!autoZ&&box){var sc=Math.min(6,Math.max(1,.8/Math.max(box.w,box.h)));if(sc>1.15){autoZ=true;setZoom(tot()*sc)}}
  draw(g[2]);
- if(auto&&good>=12&&Date.now()-lastShot>2500)shoot()
+ if(auto&&good>=8&&Date.now()-lastShot>2500)shoot()
 }
 function draw(t){
  var h='',col=aligned?'#1F9D55':'#FFD719';
